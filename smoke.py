@@ -1,4 +1,4 @@
-"""工具箱自测：在临时目录里造样本，跑完 7 个工具的非破坏性路径。"""
+"""工具箱自测：在临时目录里造样本，跑完 11 个工具的非破坏性路径。"""
 import os
 import shutil
 import sys
@@ -10,6 +10,8 @@ sys.path.insert(0, BASE)
 from fileorg import apply as AP, archive as AR, deepclean as DC, hijack as HJ
 from fileorg import history as HIS, shred as SH, uninstall as UN
 from fileorg import unlink as UL, winutil as W
+from fileorg import common as C, extras as EX, score as SC
+from fileorg.planner import Plan
 
 T = os.path.join(os.environ.get("TEMP", "."), "fo_smoke")
 FAIL = []
@@ -114,6 +116,55 @@ def test_memory():
     check("读到内存", m["total"] > 0, "%d%% 已用" % m["load"])
 
 
+def test_extras():
+    print("[8-11] 重复文件 / 空间 / 重命名 / 垃圾站 / 报告 / 规则")
+    d = os.path.join(os.environ.get("TEMP", "."), "fo_smoke_x")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(os.path.join(d, "sub"))
+    payload = b"same content " * 100
+    for rel in ("a.txt", "b.txt", os.path.join("sub", "c.txt")):
+        with open(os.path.join(d, rel), "wb") as f:
+            f.write(payload)
+    with open(os.path.join(d, "only.txt"), "wb") as f:
+        f.write(b"unique")
+
+    groups = EX.find_dups(d)
+    check("找到重复组", len(groups) == 1 and len(groups[0]["paths"]) == 3,
+          "%d 组" % len(groups))
+    rep = EX.trash_paths(d, groups[0]["paths"][1:], "自测")
+    check("移入垃圾站", len(rep["items"]) == 2, "%d 个" % len(rep["items"]))
+    back = EX.restore_batch(d, rep["stamp"])
+    check("能放回原位", back["restored"] == 2 and os.path.exists(os.path.join(d, "b.txt")))
+
+    m = EX.space_map(d)
+    check("空间统计", m["count"] == 4 and m["total"] > 0 and m["dirs"],
+          "%d 个文件 %s" % (m["count"], C.human_size(m["total"])))
+
+    pairs = EX.rename_plan([os.path.join(d, "only.txt")],
+                           {"prefix": "2027_", "number": True, "start": 1, "pad": 2})
+    okname = bool(pairs) and os.path.basename(pairs[0]["dst"]).startswith("2027_only_01")
+    check("算出新名字", okname, os.path.basename(pairs[0]["dst"]) if pairs else "")
+    rn = EX.apply_renames(d, pairs)
+    check("真改名并留挡", rn["done"] == 1 and os.path.exists(pairs[0]["dst"]) and rn["journal"])
+
+    p = Plan(d, "local")
+    p.before = SC.evaluate([("a.txt", "文档", 10)], ["sub"], junk_count=1)
+    p.after = SC.evaluate([("文档/a.txt", "文档", 10)], ["文档"], junk_count=0)
+    p.add("move", "自测", src=os.path.join(d, "a.txt"),
+          dst=os.path.join(d, "文档", "a.txt"))
+    md = EX.report_md(p, {"成功步骤": 1}, "1.0.0")
+    check("能生成报告", "整理报告" in md and "整洁度" in md and len(md) > 300,
+          "%d 字" % len(md))
+
+    C.apply_rules({"rules": [["小说", "txt epub"], ["图片", "png jpg"]]})
+    check("自定义分类规则生效", C.cat_of("x.epub") == "小说" and C.cat_of("y.png") == "图片",
+          C.cat_of("x.epub"))
+    C.apply_rules(None)
+    check("恢复默认规则", C.cat_of("x.epub") == "文档" and C.cat_of("y.png") == "图片",
+          C.cat_of("x.epub"))
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     build()
     test_unlink()
@@ -123,6 +174,7 @@ def main():
     test_hijack()
     test_uninstall()
     test_memory()
+    test_extras()
     shutil.rmtree(T, ignore_errors=True)
     print("\n失败 %d 项" % len(FAIL))
     for f in FAIL:

@@ -1,6 +1,7 @@
 """GUI 模式（Qt）：快捷命令与集成命令都在顶部，点工具 → 点文件夹 → 生效。"""
 import os
 import sys
+import time
 
 from PySide6.QtCore import Qt, QThread, Signal, QSize, QLockFile
 from PySide6.QtGui import QAction, QFont, QIcon, QColor, QDesktopServices
@@ -18,6 +19,7 @@ from . import __version__
 from . import agreement as AG
 from . import common as C
 from . import core as CORE
+from . import extras as EX
 from . import score as S
 from . import settings_gui as SG
 
@@ -52,15 +54,17 @@ class App(QMainWindow):
         self.hub.progress = self.progress
         self.worker = None
         self.plan = None
+        self.last_result = {}
         self.setWindowTitle("File organization %s" % __version__)
         self.resize(1240, 800)
+        self.setAcceptDrops(True)
         self.apply_style()
         self._build()
         if self.hub.root and os.path.isdir(self.hub.root):
             self.scan_async()
         if not AG.accepted():
-            QMessageBox.information(self, "请先读一下",
-                                   AG.SHORT + "\n\n完整条款在「设置 → 协议」里。")
+            self.log("提示：" + AG.SHORT)
+            self.log("完整条款在「设置 → 协议」或「关于」里，点「我已阅读，全部接受」即记录同意。")
 
     # ---------- 样式 ----------
     def apply_style(self):
@@ -127,6 +131,10 @@ class App(QMainWindow):
         sub.setObjectName("sub")
         lay.addWidget(sub)
 
+        self.stat_line = QLabel("把文件夹拖到窗口里也能开始")
+        self.stat_line.setObjectName("sub")
+        lay.addWidget(self.stat_line)
+
         # 集成命令
         r1 = QHBoxLayout()
         r1.addWidget(self._tag("集成命令"))
@@ -167,6 +175,9 @@ class App(QMainWindow):
         b_undo = QPushButton("撤销上次")
         b_undo.clicked.connect(self.undo_click)
         r2.addWidget(b_undo)
+        b_rep = QPushButton("导出报告")
+        b_rep.clicked.connect(self.export_report)
+        r2.addWidget(b_rep)
         r2.addStretch(1)
         lay.addLayout(r2)
 
@@ -200,8 +211,9 @@ class App(QMainWindow):
         hh = self.tab_plan.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.Stretch)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.Interactive)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.tab_plan.setColumnWidth(2, 200)
         right.addTab(self.tab_plan, "整理计划")
 
         self.tab_score = QTextBrowser()
@@ -312,9 +324,24 @@ class App(QMainWindow):
             self.worker.log.emit(res.summary())
             self.worker.log.emit(core)
             self.worker.call.emit(lambda: self.fill_tree(res))
+            self.worker.call.emit(lambda: self.show_stats(res))
             self.worker.call.emit(lambda: self.show_score(ev, None))
 
         self.run_job(job, "扫描完成")
+
+    def show_stats(self, res):
+        total = sum(i.size for i in res.items)
+        linked = 0
+        try:
+            linked = len(self.hub.graph.linked()) if self.hub.graph else 0
+        except Exception:
+            linked = 0
+        dup = sum(1 for it in res.items if it.cat == C.OTHER)
+        self.stat_line.setText("文件 %d · 目录 %d · 合计 %s · 垃圾 %d · 工程 %d · 参与引用 %d"
+                               % (len(res.items), len(res.dirs), C.human_size(total),
+                                  len(res.junk), len(res.projects), linked))
+        if dup:
+            self.stat_line.setText(self.stat_line.text() + " · 未分类 %d" % dup)
 
     def fill_tree(self, res):
         self.tree.clear()
@@ -423,6 +450,12 @@ class App(QMainWindow):
             return
         safe = self.cfg.get("safe", {})
         ui = self.cfg.get("ui", {})
+        if not AG.accepted():
+            if QMessageBox.question(self, "使用协议",
+                                    AG.SHORT + "\n\n继续即表示我已阅读并同意「设置 → 协议」里的全部条款"
+                                    ) != QMessageBox.Yes:
+                return
+            AG.accept()
         limit = int(safe.get("max_ops", 3000))
         if len(plan.ops) > limit:
             QMessageBox.warning(self, "步数太多",
@@ -465,11 +498,19 @@ class App(QMainWindow):
         def job():
             rep = hub.apply(allow_danger=allow, plan=plan)
             self.worker.log.emit(rep.summary())
+            self.last_result = {"成功步骤": len(rep.done), "跳过": len(rep.skipped),
+                                "失败": len(rep.failed), "用时": "%.1fs" % rep.elapsed,
+                                "改写前备份": rep.backups}
+            if rep.link_check:
+                self.last_result["引用自检"] = ("%d 条，正常 %d，可疑 %d"
+                                          % (rep.link_check["total"], rep.link_check["ok"],
+                                             rep.link_check["bad"]))
             if rep.done:
                 res2 = hub.scan()
                 after = S.evaluate([(i.rel, i.cat, i.size) for i in res2.items],
                                    res2.dirs, junk_count=len(res2.junk))
                 self.worker.call.emit(lambda: self.fill_tree(res2))
+                self.worker.call.emit(lambda: self.show_stats(res2))
                 self.worker.call.emit(lambda: self.show_score(plan.before, after))
 
         self.run_job(job, "执行完成")
@@ -559,6 +600,44 @@ class App(QMainWindow):
         self.plan_async(mode=mode, options=opts, root=target)
 
     # ---------- 其它 ----------
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            p = u.toLocalFile()
+            if p and os.path.isdir(p):
+                if not self._guard_root(p):
+                    return
+                self.hub = CORE.Hub(os.path.abspath(p), cfg=self.cfg)
+                self.hub.mode = self.cfg.get("mode", "local")
+                self.status.setText(p)
+                self.log("拖进来的目录：%s" % p)
+                self.scan_async()
+                return
+
+    def export_report(self):
+        plan = self.plan or self.hub.plan
+        if not plan:
+            QMessageBox.information(self, "提示", "先「生成计划」，或先跑一次整理")
+            return
+        d = plan.root if os.path.isdir(plan.root) else os.path.expanduser("~")
+        default = os.path.join(d, "整理报告_%s.md" % time.strftime("%Y%m%d-%H%M%S"))
+        path = QFileDialog.getSaveFileName(self, "保存整理报告", default,
+                                           "Markdown (*.md)")[0]
+        if not path:
+            return
+        text = EX.report_md(plan, self.last_result, __version__)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            QMessageBox.warning(self, "保存失败", str(e))
+            return
+        self.log("报告已保存：%s" % path)
+        QMessageBox.information(self, "报告已保存", path)
+
     def open_item(self, item, col):
         path = item.data(0, Qt.UserRole)
         if not path:
@@ -573,7 +652,8 @@ class App(QMainWindow):
             self.hub.cfg = self.cfg
             self.apply_style()
             (self.mode_ai if self.cfg.get("mode") == "ai" else self.mode_local).setChecked(True)
-            self.log("设置已保存")
+            self.log("设置已保存（分类规则也一起生效）")
+            self.scan_async()
 
     def toolbox(self):
         from .toolbox_gui import Toolbox

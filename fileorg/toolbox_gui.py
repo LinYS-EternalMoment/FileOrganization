@@ -1,4 +1,5 @@
-"""工具箱：资源劫持、粉碎、拆引用链、强制卸载、深度清理、撤回中心、解压缩。"""
+"""工具箱：资源劫持、粉碎、拆引用链、强制卸载、深度清理、撤回中心、解压缩、
+重复文件、空间分析、批量重命名、垃圾站。"""
 import os
 import time
 
@@ -14,6 +15,7 @@ from . import apply as AP
 from . import archive as AR
 from . import common as C
 from . import deepclean as DC
+from . import extras as EX
 from . import hijack as HJ
 from . import history as HIS
 from . import shred as SH
@@ -22,7 +24,8 @@ from . import unlink as UL
 from . import winutil as W
 
 TOOLS = ["资源劫持侦测移除", "文件粉碎", "解除工程链引用与绑定", "强制删除软件与注册表残余",
-         "整台电脑深度清理", "撤回文件操作", "解压缩"]
+         "整台电脑深度清理", "撤回文件操作", "解压缩", "重复文件清理", "空间占用分析",
+         "批量重命名", "垃圾站"]
 
 
 class Bg(QThread):
@@ -71,7 +74,7 @@ class Toolbox(QDialog):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         self.list = QListWidget()
-        self.list.setFixedWidth(210)
+        self.list.setFixedWidth(240)
         for i, name in enumerate(TOOLS):
             it = QListWidgetItem("%d. %s" % (i + 1, name))
             self.list.addItem(it)
@@ -85,6 +88,10 @@ class Toolbox(QDialog):
         self.pages.addWidget(self._page_clean())
         self.pages.addWidget(self._page_history())
         self.pages.addWidget(self._page_archive())
+        self.pages.addWidget(self._page_dups())
+        self.pages.addWidget(self._page_space())
+        self.pages.addWidget(self._page_rename())
+        self.pages.addWidget(self._page_trash())
         lay.addWidget(self.pages, 1)
         self.list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.list.setCurrentRow(0)
@@ -807,3 +814,579 @@ class Toolbox(QDialog):
                                             % (a["name"], rep["dest"], rep["files"]))
             except Exception as e:
                 self.ar_log.appendPlainText("%s 失败：%s" % (a["name"], e))
+
+    # ---------- 8 重复文件 ----------
+    def _page_dups(self):
+        w, v = self._card("重复文件清理",
+                          "按「大小 + 内容指纹」比对，同一份只留一份：默认留最早的那份，"
+                          "其余勾上就移进 _FO_Trash——能放回来，也能在撤回中心回滚。")
+        r1 = QHBoxLayout()
+        self.du_dir = QLineEdit(self.root)
+        b_br = QPushButton("浏览")
+        b_scan = QPushButton("开始比对")
+        b_scan.setObjectName("primary")
+        self.du_min = QSpinBox()
+        self.du_min.setRange(0, 102400)
+        self.du_min.setValue(1)
+        self.du_min.setSuffix(" KB 起算")
+        r1.addWidget(QLabel("目录"))
+        r1.addWidget(self.du_dir, 1)
+        r1.addWidget(b_br)
+        r1.addWidget(self.du_min)
+        r1.addWidget(b_scan)
+        v.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        b_all = QPushButton("勾上所有副本")
+        b_none = QPushButton("全不勾")
+        b_go = QPushButton("移入垃圾站")
+        b_go.setObjectName("danger")
+        b_exp = QPushButton("导出清单")
+        self.du_info = QLabel("还没比对")
+        self.du_info.setObjectName("sub")
+        for x in (b_all, b_none, b_go, b_exp):
+            r2.addWidget(x)
+        r2.addWidget(self.du_info)
+        r2.addStretch(1)
+        v.addLayout(r2)
+
+        self.du_table = QTableWidget(0, 5)
+        self.du_table.setHorizontalHeaderLabels(["选择", "组", "大小", "修改时间", "路径"])
+        self.du_table.verticalHeader().setVisible(False)
+        self.du_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.du_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.du_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        v.addWidget(self.du_table, 1)
+        self.du_log = _log_box(90)
+        v.addWidget(self.du_log)
+        self.du_groups = []
+
+        b_br.clicked.connect(lambda: self._pick_into(self.du_dir))
+        b_scan.clicked.connect(self._du_scan)
+        b_all.clicked.connect(lambda: self._du_check_all(True))
+        b_none.clicked.connect(lambda: self._du_check_all(False))
+        b_go.clicked.connect(self._du_go)
+        b_exp.clicked.connect(self._du_export)
+        return w
+
+    def _du_scan(self):
+        d = self.du_dir.text().strip()
+        if not os.path.isdir(d):
+            QMessageBox.warning(self, "路径不对", "目录不存在")
+            return
+        kb = int(self.du_min.value() or 0) * 1024
+        self.du_info.setText("比对中…")
+        self.run_bg(lambda: EX.find_dups(d, min_size=max(1, kb)),
+                    lambda gs: self._du_fill(gs, d), self.du_log, "比对内容指纹…")
+
+    def _du_fill(self, groups, root):
+        self.du_groups = groups
+        t = self.du_table
+        t.setRowCount(0)
+        for gi, g in enumerate(groups):
+            for k, p in enumerate(g["paths"]):
+                r = t.rowCount()
+                t.insertRow(r)
+                it = _ck("", k > 0)
+                it.setData(Qt.UserRole, p)
+                t.setItem(r, 0, it)
+                t.setItem(r, 1, QTableWidgetItem(str(gi + 1)))
+                t.setItem(r, 2, QTableWidgetItem(C.human_size(g["size"])))
+                t.setItem(r, 3, QTableWidgetItem(_ts(EX._mtime(p))))
+                t.setItem(r, 4, QTableWidgetItem(os.path.relpath(p, root)))
+        waste = sum(g["size"] * (len(g["paths"]) - 1) for g in groups)
+        self.du_info.setText("%d 组重复，可省 %s" % (len(groups), C.human_size(waste)))
+        self.du_log.appendPlainText("比对完成：%d 组重复" % len(groups))
+
+    def _du_check_all(self, on):
+        for r in range(self.du_table.rowCount()):
+            it = self.du_table.item(r, 0)
+            if it is not None:
+                it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def _du_selected(self):
+        out = []
+        for r in range(self.du_table.rowCount()):
+            it = self.du_table.item(r, 0)
+            if it is not None and it.checkState() == Qt.Checked:
+                p = it.data(Qt.UserRole)
+                if p:
+                    out.append(p)
+        return out
+
+    def _du_go(self):
+        paths = self._du_selected()
+        if not paths:
+            QMessageBox.information(self, "没勾", "先勾上要清的副本")
+            return
+        size = sum(os.path.getsize(p) for p in paths if os.path.exists(p))
+        if QMessageBox.question(self, "确认",
+                                "把 %d 个副本（%s）移进垃圾站？\n组内保留的那份不动。"
+                                % (len(paths), C.human_size(size))) != QMessageBox.Yes:
+            return
+        root = self.du_dir.text().strip()
+        rep = EX.trash_paths(root, paths, "重复文件清理")
+        self.du_log.appendPlainText("已清走 %d 个副本 → _FO_Trash\\%s"
+                                    % (len(rep["items"]), rep["stamp"]))
+        for p in paths:
+            if os.path.exists(p):
+                self.du_log.appendPlainText("  ! 没搬走：%s" % os.path.basename(p))
+        self._du_scan()
+
+    def _du_export(self):
+        if not self.du_groups:
+            QMessageBox.information(self, "先比对", "点「开始比对」")
+            return
+        root = self.du_dir.text().strip()
+        path = os.path.join(root, "重复文件清单_%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
+        lines = ["# 重复文件清单 %s" % _ts(time.time()), "# 目录：%s" % root, ""]
+        for i, g in enumerate(self.du_groups):
+            lines.append("第 %d 组：%s" % (i + 1, C.human_size(g["size"])))
+            for p in g["paths"]:
+                lines.append("    " + os.path.relpath(p, root))
+            lines.append("")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            self.du_log.appendPlainText("清单已存：%s" % path)
+        except OSError as e:
+            self.du_log.appendPlainText("存清单失败：%s" % e)
+
+    # ---------- 9 空间占用 ----------
+    def _page_space(self):
+        w, v = self._card("空间占用分析",
+                          "先看是哪个目录胖，再看是哪个文件胖。双击一行直接打开它在哪。"
+                          "不会动任何文件，纯统计。")
+        r1 = QHBoxLayout()
+        self.sp_dir = QLineEdit(self.root)
+        b_br = QPushButton("浏览")
+        b_scan = QPushButton("统计")
+        b_scan.setObjectName("primary")
+        self.sp_top = QSpinBox()
+        self.sp_top.setRange(10, 500)
+        self.sp_top.setValue(40)
+        self.sp_top.setSuffix(" 条")
+        r1.addWidget(QLabel("目录"))
+        r1.addWidget(self.sp_dir, 1)
+        r1.addWidget(b_br)
+        r1.addWidget(self.sp_top)
+        r1.addWidget(b_scan)
+        v.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        self.sp_rdir = QRadioButton("看目录")
+        self.sp_rfile = QRadioButton("看文件")
+        self.sp_rdir.setChecked(True)
+        grp = QButtonGroup(self)
+        grp.addButton(self.sp_rdir)
+        grp.addButton(self.sp_rfile)
+        self.sp_info = QLabel("还没统计")
+        self.sp_info.setObjectName("sub")
+        r2.addWidget(self.sp_rdir)
+        r2.addWidget(self.sp_rfile)
+        r2.addWidget(self.sp_info)
+        r2.addStretch(1)
+        v.addLayout(r2)
+
+        self.sp_table = QTableWidget(0, 3)
+        self.sp_table.setHorizontalHeaderLabels(["路径", "大小", "占比"])
+        self.sp_table.verticalHeader().setVisible(False)
+        self.sp_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.sp_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.sp_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QHeaderView.Fixed)
+        self.sp_table.setColumnWidth(2, 176)
+        v.addWidget(self.sp_table, 1)
+        self.sp_log = _log_box(80)
+        v.addWidget(self.sp_log)
+        self.sp_map = None
+
+        b_br.clicked.connect(lambda: self._pick_into(self.sp_dir))
+        b_scan.clicked.connect(self._sp_scan)
+        self.sp_rdir.toggled.connect(lambda _: self._sp_render())
+        self.sp_table.itemDoubleClicked.connect(self._sp_open)
+        return w
+
+    def _sp_scan(self):
+        d = self.sp_dir.text().strip()
+        if not os.path.isdir(d):
+            QMessageBox.warning(self, "路径不对", "目录不存在")
+            return
+        top = int(self.sp_top.value())
+        self.run_bg(lambda: EX.space_map(d, top=top),
+                    lambda m: self._sp_fill(m, d), self.sp_log, "统计体积…")
+
+    def _sp_fill(self, m, root):
+        self.sp_map = m
+        self.sp_root = root
+        self.sp_info.setText("共 %d 个文件，合计 %s" % (m["count"], C.human_size(m["total"])))
+        self._sp_render()
+
+    def _sp_render(self):
+        if not self.sp_map:
+            return
+        total = max(1, self.sp_map["total"])
+        rows = self.sp_map["dirs"] if self.sp_rdir.isChecked() else self.sp_map["files"]
+        t = self.sp_table
+        t.setRowCount(0)
+        for rel, size in rows:
+            r = t.rowCount()
+            t.insertRow(r)
+            ratio = size / float(total)
+            t.setItem(r, 0, QTableWidgetItem(rel or "（根目录）"))
+            t.setItem(r, 1, QTableWidgetItem(C.human_size(size)))
+            t.setItem(r, 2, QTableWidgetItem("%.1f%% %s" % (ratio * 100,
+                                                            "▇" * max(1, int(ratio * 10)))))
+        self.sp_log.appendPlainText("列出 %d 条，双击打开位置" % len(rows))
+
+    def _sp_open(self, item, col):
+        rel = self.sp_table.item(item.row(), 0).text()
+        base = getattr(self, "sp_root", self.sp_dir.text().strip())
+        p = base if rel == "（根目录）" else os.path.join(base, rel)
+        target = p if os.path.isdir(p) else os.path.dirname(p)
+        if os.path.isdir(target):
+            os.startfile(target)
+
+    # ---------- 10 批量重命名 ----------
+    def _page_rename(self):
+        w, v = self._card("批量重命名",
+                          "规则一条条叠：清噪音 → 查找替换 → 日期前缀 → 大小写 → 前后缀 → 编号。"
+                          "先预览新旧对照，确认后才改；改完能在撤回中心整批回滚。")
+        r1 = QHBoxLayout()
+        self.rn_dir = QLineEdit(self.root)
+        b_br = QPushButton("浏览")
+        self.rn_filter = QLineEdit()
+        self.rn_filter.setPlaceholderText("只处理这些扩展名，如 jpg,png（留空=全部）")
+        b_list = QPushButton("列出文件")
+        b_list.setObjectName("primary")
+        r1.addWidget(QLabel("目录"))
+        r1.addWidget(self.rn_dir, 1)
+        r1.addWidget(b_br)
+        r1.addWidget(self.rn_filter, 1)
+        r1.addWidget(b_list)
+        v.addLayout(r1)
+
+        box = QWidget()
+        g = QGridLayout(box)
+        g.setContentsMargins(0, 0, 0, 0)
+        self.rn_pre = QLineEdit()
+        self.rn_pre.setPlaceholderText("加在最前面")
+        self.rn_suf = QLineEdit()
+        self.rn_suf.setPlaceholderText("加在最后（扩展名前）")
+        self.rn_frm = QLineEdit()
+        self.rn_frm.setPlaceholderText("要替换掉的文字")
+        self.rn_to = QLineEdit()
+        self.rn_to.setPlaceholderText("换成什么")
+        g.addWidget(QLabel("前缀"), 0, 0)
+        g.addWidget(self.rn_pre, 0, 1)
+        g.addWidget(QLabel("后缀"), 0, 2)
+        g.addWidget(self.rn_suf, 0, 3)
+        g.addWidget(QLabel("查找"), 0, 4)
+        g.addWidget(self.rn_frm, 0, 5)
+        g.addWidget(QLabel("替换"), 0, 6)
+        g.addWidget(self.rn_to, 0, 7)
+
+        self.rn_num = QCheckBox("加编号")
+        self.rn_start = QSpinBox()
+        self.rn_start.setRange(1, 9999)
+        self.rn_pad = QSpinBox()
+        self.rn_pad.setRange(1, 6)
+        self.rn_pad.setValue(2)
+        self.rn_sep = QLineEdit("_")
+        self.rn_sep.setFixedWidth(42)
+        self.rn_date = QCheckBox("日期前缀")
+        self.rn_case = QComboBox()
+        self.rn_case.addItems(["保持原样", "全小写", "全大写"])
+        self.rn_noise = QCheckBox("清噪音词")
+        self.rn_noise.setChecked(True)
+        self.rn_extlow = QCheckBox("扩展名小写")
+        row2 = QHBoxLayout()
+        for x in (self.rn_num, self.rn_start, QLabel("位"), self.rn_pad,
+                  QLabel("分隔符"), self.rn_sep, self.rn_date, self.rn_case,
+                  self.rn_noise, self.rn_extlow):
+            row2.addWidget(x)
+        row2.addStretch(1)
+        v.addWidget(box)
+        v.addLayout(row2)
+
+        self.rn_table = QTableWidget(0, 3)
+        self.rn_table.setHorizontalHeaderLabels(["选择", "原来是", "改成"])
+        self.rn_table.verticalHeader().setVisible(False)
+        self.rn_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.rn_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.rn_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.Stretch)
+        v.addWidget(self.rn_table, 1)
+
+        r3 = QHBoxLayout()
+        b_prev = QPushButton("预览")
+        b_prev.setObjectName("primary")
+        b_go = QPushButton("按预览改名")
+        b_go.setObjectName("danger")
+        b_none = QPushButton("全不勾")
+        self.rn_info = QLabel("")
+        self.rn_info.setObjectName("sub")
+        for x in (b_prev, b_go, b_none):
+            r3.addWidget(x)
+        r3.addWidget(self.rn_info)
+        r3.addStretch(1)
+        v.addLayout(r3)
+        self.rn_log = _log_box(80)
+        v.addWidget(self.rn_log)
+        self.rn_files = []
+        self.rn_pairs = []
+
+        b_br.clicked.connect(lambda: self._pick_into(self.rn_dir))
+        b_list.clicked.connect(self._rn_list)
+        b_prev.clicked.connect(self._rn_preview)
+        b_go.clicked.connect(self._rn_go)
+        b_none.clicked.connect(lambda: self._rn_check_all(False))
+        return w
+
+    def _rn_rules(self):
+        return {"prefix": self.rn_pre.text(), "suffix": self.rn_suf.text(),
+                "from": self.rn_frm.text(), "to": self.rn_to.text(),
+                "number": self.rn_num.isChecked(), "start": self.rn_start.value(),
+                "pad": self.rn_pad.value(), "sep": self.rn_sep.text() or "_",
+                "date": self.rn_date.isChecked(),
+                "case": ["keep", "lower", "upper"][self.rn_case.currentIndex()],
+                "strip_noise": self.rn_noise.isChecked(),
+                "ext_lower": "1" if self.rn_extlow.isChecked() else ""}
+
+    def _rn_list(self):
+        d = self.rn_dir.text().strip()
+        if not os.path.isdir(d):
+            QMessageBox.warning(self, "路径不对", "目录不存在")
+            return
+        exts = [e.strip().lower().lstrip(".")
+                for e in self.rn_filter.text().replace("，", ",").split(",") if e.strip()]
+        files = []
+        for p, sz in EX.iter_files(d):
+            if exts and os.path.splitext(p)[1].lower().lstrip(".") not in exts:
+                continue
+            files.append(p)
+        self.rn_files = files[:2000]
+        self.rn_table.setRowCount(0)
+        self.rn_info.setText("收集到 %d 个文件" % len(self.rn_files))
+        self.rn_log.appendPlainText("收集到 %d 个文件" % len(files))
+        if len(files) > 2000:
+            self.rn_log.appendPlainText("提示：这个目录文件太多，只取前 2000，建议先筛扩展名")
+
+    def _rn_check_all(self, on):
+        for r in range(self.rn_table.rowCount()):
+            it = self.rn_table.item(r, 0)
+            if it is not None:
+                it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def _rn_preview(self):
+        if not self.rn_files:
+            self._rn_list()
+        pairs = EX.rename_plan(self.rn_files, self._rn_rules())
+        self.rn_pairs = pairs
+        t = self.rn_table
+        t.setRowCount(0)
+        for pr in pairs:
+            r = t.rowCount()
+            t.insertRow(r)
+            it = _ck("", True)
+            it.setData(Qt.UserRole, pr)
+            t.setItem(r, 0, it)
+            t.setItem(r, 1, QTableWidgetItem(os.path.basename(pr["src"])))
+            t.setItem(r, 2, QTableWidgetItem(os.path.basename(pr["dst"])))
+        self.rn_info.setText("会改 %d 个名字" % len(pairs))
+        self.rn_log.appendPlainText("预览：%d 个文件要改名" % len(pairs))
+        if not pairs:
+            self.rn_log.appendPlainText("规则没产生变化，换个条件再试")
+
+    def _rn_go(self):
+        rows = []
+        for r in range(self.rn_table.rowCount()):
+            it = self.rn_table.item(r, 0)
+            if it is not None and it.checkState() == Qt.Checked:
+                pr = it.data(Qt.UserRole)
+                if pr:
+                    rows.append(pr)
+        if not rows:
+            QMessageBox.information(self, "先预览", "点「预览」后勾上要改的")
+            return
+        d = self.rn_dir.text().strip()
+        if QMessageBox.question(self, "确认改名",
+                                "按预览改 %d 个文件名？重名会自动加 (2)，不会覆盖。"
+                                % len(rows)) != QMessageBox.Yes:
+            return
+        rep = EX.apply_renames(d, rows, self.rn_log.appendPlainText)
+        self.rn_log.appendPlainText("改了 %d 个，撤销记录：%s" % (rep["done"], rep["journal"]))
+        self.rn_table.setRowCount(0)
+        self._rn_list()
+
+    # ---------- 11 垃圾站 ----------
+    def _page_trash(self):
+        w, v = self._card("垃圾站",
+                          "整理时清走的东西都存在目录下的 _FO_Trash 里，没真删。"
+                          "可以放回原位（原位有同名会自动改成 (2)），也可以确认后彻底删掉。")
+        r1 = QHBoxLayout()
+        self.tr_dir = QLineEdit(self.root)
+        b_br = QPushButton("浏览")
+        b_re = QPushButton("刷新")
+        b_re.setObjectName("primary")
+        self.tr_combo = QComboBox()
+        self.tr_combo.setMinimumWidth(320)
+        r1.addWidget(QLabel("目录"))
+        r1.addWidget(self.tr_dir, 1)
+        for x in (b_br, b_re, self.tr_combo):
+            r1.addWidget(x)
+        v.addLayout(r1)
+
+        self.tr_info = QLabel("还没刷新")
+        self.tr_info.setObjectName("sub")
+        v.addWidget(self.tr_info)
+
+        self.tr_table = QTableWidget(0, 4)
+        self.tr_table.setHorizontalHeaderLabels(["选择", "文件", "大小", "放回位置"])
+        self.tr_table.verticalHeader().setVisible(False)
+        self.tr_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.tr_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.tr_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QHeaderView.Stretch)
+        v.addWidget(self.tr_table, 1)
+
+        r2 = QHBoxLayout()
+        b_back = QPushButton("恢复选中")
+        b_back.setObjectName("primary")
+        b_all = QPushButton("整批恢复")
+        b_del = QPushButton("彻底删除本批")
+        b_del.setObjectName("danger")
+        b_clear = QPushButton("清空垃圾站")
+        b_clear.setObjectName("danger")
+        for x in (b_back, b_all, b_del, b_clear):
+            r2.addWidget(x)
+        r2.addStretch(1)
+        v.addLayout(r2)
+        self.tr_log = _log_box(80)
+        v.addWidget(self.tr_log)
+        self.tr_batches = []
+
+        b_br.clicked.connect(lambda: self._pick_into(self.tr_dir))
+        b_re.clicked.connect(self._tr_load)
+        self.tr_combo.currentIndexChanged.connect(lambda _: self._tr_show())
+        b_back.clicked.connect(lambda: self._tr_restore(False))
+        b_all.clicked.connect(lambda: self._tr_restore(True))
+        b_del.clicked.connect(self._tr_purge)
+        b_clear.clicked.connect(self._tr_clear)
+        return w
+
+    def _tr_load(self):
+        d = self.tr_dir.text().strip()
+        if not os.path.isdir(d):
+            QMessageBox.warning(self, "路径不对", "目录不存在")
+            return
+        self.tr_batches = EX.trash_batches(d)
+        self.tr_combo.blockSignals(True)
+        self.tr_combo.clear()
+        for b in self.tr_batches:
+            self.tr_combo.addItem("%s ｜ %d 个文件 ｜ %s"
+                                  % (b["stamp"], b["files"], C.human_size(b["bytes"])))
+        self.tr_combo.blockSignals(False)
+        if not self.tr_batches:
+            self.tr_table.setRowCount(0)
+            self.tr_info.setText("这个目录没有垃圾站批次")
+            return
+        self.tr_combo.setCurrentIndex(0)
+        self._tr_show()
+
+    def _tr_show(self):
+        i = self.tr_combo.currentIndex()
+        t = self.tr_table
+        t.setRowCount(0)
+        if i < 0 or i >= len(self.tr_batches):
+            return
+        b = self.tr_batches[i]
+        root = self.tr_dir.text().strip()
+        rows = EX.batch_files(root, b["stamp"])
+        for it in rows:
+            r = t.rowCount()
+            t.insertRow(r)
+            ck = _ck("", False)
+            ck.setData(Qt.UserRole, it["rel"])
+            t.setItem(r, 0, ck)
+            t.setItem(r, 1, QTableWidgetItem(it["rel"]))
+            t.setItem(r, 2, QTableWidgetItem(C.human_size(it["size"])))
+            t.setItem(r, 3, QTableWidgetItem(it["back"]))
+        self.tr_info.setText("批次 %s ｜ %d 个文件 ｜ %s ｜ %s"
+                             % (b["stamp"], b["files"], C.human_size(b["bytes"]), b["time"]))
+
+    def _tr_restore(self, whole):
+        i = self.tr_combo.currentIndex()
+        if i < 0:
+            QMessageBox.information(self, "先刷新", "点「刷新」")
+            return
+        root = self.tr_dir.text().strip()
+        b = self.tr_batches[i]
+        rels = None
+        if not whole:
+            rels = []
+            for r in range(self.tr_table.rowCount()):
+                it = self.tr_table.item(r, 0)
+                if it is not None and it.checkState() == Qt.Checked:
+                    rels.append(it.data(Qt.UserRole))
+            if not rels:
+                QMessageBox.information(self, "没勾", "先勾上要放回的")
+                return
+        rep = EX.restore_batch(root, b["stamp"], rels)
+        self.tr_log.appendPlainText("放回 %d 个文件" % rep["restored"])
+        for e in rep["errors"][:6]:
+            self.tr_log.appendPlainText("  ! " + e)
+        self._tr_load()
+
+    def _tr_purge(self):
+        i = self.tr_combo.currentIndex()
+        if i < 0:
+            return
+        b = self.tr_batches[i]
+        if QMessageBox.question(self, "彻底删除",
+                                "批次 %s 里的 %d 个文件会被永久删除，无法恢复。确定？"
+                                % (b["stamp"], b["files"])) != QMessageBox.Yes:
+            return
+        EX.purge_batch(self.tr_dir.text().strip(), b["stamp"])
+        self.tr_log.appendPlainText("已彻底删除批次 %s" % b["stamp"])
+        self._tr_load()
+
+    def _tr_clear(self):
+        if not self.tr_batches:
+            QMessageBox.information(self, "空的", "没有批次可清")
+            return
+        n = sum(b["files"] for b in self.tr_batches)
+        if QMessageBox.question(self, "清空垃圾站",
+                                "所有 %d 批、共 %d 个文件会永久删除，无法恢复。确定？"
+                                % (len(self.tr_batches), n)) != QMessageBox.Yes:
+            return
+        EX.purge_all(self.tr_dir.text().strip())
+        self.tr_log.appendPlainText("垃圾站已清空")
+        self._tr_load()
+
+
+def _ck(text, checked=True):
+    it = QTableWidgetItem(text)
+    it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+    it.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+    return it
+
+
+def _ts(t):
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+    except (ValueError, OSError):
+        return ""
+

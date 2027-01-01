@@ -1,11 +1,12 @@
-"""设置窗口：外观、功能、操作与安全。"""
+"""设置窗口：外观、功能、操作与安全、分类规则、协议。"""
 import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QFormLayout, QLabel, QLineEdit, QPushButton,
-                               QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+                               QFormLayout, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QPushButton, QSpinBox, QTabWidget,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__
 from . import agreement as AG
@@ -196,18 +197,44 @@ class SettingsDialog(QDialog):
         f3.addRow("", self.blocksys)
         tabs.addTab(w3, "操作与安全")
 
-        # 协议
+        # 分类规则
         w4 = QWidget()
         v4 = QVBoxLayout(w4)
+        tip = QLabel("分类规则决定每个文件算哪一类、往哪个目录里放。改完保存，下次扫描就按新的来。"
+                     "扩展名逗号或空格分隔，不用带点。删光某一行会把那些扩展名归到「其他」。")
+        tip.setWordWrap(True)
+        tip.setObjectName("sub")
+        v4.addWidget(tip)
+        self.rules_table = QTableWidget(0, 2)
+        self.rules_table.setHorizontalHeaderLabels(["分类目录名", "扩展名"])
+        self.rules_table.verticalHeader().setVisible(False)
+        hh = self.rules_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        v4.addWidget(self.rules_table, 1)
+        rbar = QHBoxLayout()
+        b_add = QPushButton("加一行")
+        b_del = QPushButton("删除选中")
+        b_def = QPushButton("恢复默认")
+        for b in (b_add, b_del, b_def):
+            rbar.addWidget(b)
+        rbar.addStretch(1)
+        v4.addLayout(rbar)
+        self._fill_rules(cfg.get("rules") or C.default_rules())
+        tabs.addTab(w4, "分类规则")
+
+        # 协议
+        w5 = QWidget()
+        v5 = QVBoxLayout(w5)
         lb = QLabel("《使用协议与免责声明》")
         lb.setStyleSheet("font-weight:700")
-        v4.addWidget(lb)
+        v5.addWidget(lb)
         from PySide6.QtWidgets import QTextBrowser
         tb = QTextBrowser()
         tb.setPlainText(AG.BODY)
-        v4.addWidget(tb, 1)
-        v4.addWidget(QLabel("版本 %s" % __version__))
-        tabs.addTab(w4, "协议")
+        v5.addWidget(tb, 1)
+        v5.addWidget(QLabel("版本 %s" % __version__))
+        tabs.addTab(w5, "协议")
 
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Save).setText("保存")
@@ -217,6 +244,44 @@ class SettingsDialog(QDialog):
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
         self.ai_btn.clicked.connect(self._ai)
+        b_add.clicked.connect(self._rule_add)
+        b_del.clicked.connect(self._rule_del)
+        b_def.clicked.connect(lambda: self._fill_rules(C.default_rules()))
+
+    # ---------- 分类规则 ----------
+    def _fill_rules(self, rows):
+        t = self.rules_table
+        t.setRowCount(0)
+        for row in rows or []:
+            if not isinstance(row, (list, tuple)) or len(row) < 2:
+                continue
+            r = t.rowCount()
+            t.insertRow(r)
+            t.setItem(r, 0, QTableWidgetItem(str(row[0])))
+            t.setItem(r, 1, QTableWidgetItem(str(row[1])))
+
+    def _rule_add(self):
+        r = self.rules_table.rowCount()
+        self.rules_table.insertRow(r)
+        self.rules_table.setItem(r, 0, QTableWidgetItem("新分类"))
+        self.rules_table.setItem(r, 1, QTableWidgetItem(""))
+        self.rules_table.editItem(self.rules_table.item(r, 0))
+
+    def _rule_del(self):
+        rows = sorted({i.row() for i in self.rules_table.selectedItems()}, reverse=True)
+        for r in rows:
+            self.rules_table.removeRow(r)
+
+    def _rules_out(self):
+        out = []
+        for r in range(self.rules_table.rowCount()):
+            a = self.rules_table.item(r, 0)
+            b = self.rules_table.item(r, 1)
+            name = (a.text() if a else "").strip()
+            if not name:
+                continue
+            out.append([name, (b.text() if b else "").strip()])
+        return out
 
     def _ai(self):
         self.accept()
@@ -240,5 +305,6 @@ class SettingsDialog(QDialog):
         self.cfg["clean_junk_default"] = self.junk.isChecked()
         self.cfg["fine_default"] = self.fine.isChecked()
         self.cfg["max_rewrite_mb"] = self.maxrw.value()
+        self.cfg["rules"] = self._rules_out()
         C.save_config(self.cfg)
         self.accept()

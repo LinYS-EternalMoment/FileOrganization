@@ -2,6 +2,7 @@
 import os
 import re
 import json
+import time
 import hashlib
 import unicodedata
 
@@ -240,11 +241,54 @@ DEFAULT_CONFIG = {
     "last_dir": "",
     "max_rewrite_mb": 4,
     "protect_projects": True,
+    "rules": [],
     "ui": {"theme": "light", "font_size": 13, "compact": False, "confirm": "item",
            "preview_first": True, "show_danger": True},
     "safe": {"max_ops": 3000, "block_system": True, "backup_rewrite": True,
              "auto_max_moves": 300},
 }
+
+
+def stamp():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def default_rules():
+    """把内置分类表抄成可编辑的形式，给设置页当初始值。"""
+    return [[cat, exts] for cat, exts in CATEGORIES]
+
+
+def apply_rules(cfg=None):
+    """按配置里的自定义分类规则重建扩展名映射；没配就退回内置表。
+
+    改的是模块级的 CATS / EXT2CAT，所以所有用 cat_of() 的地方一起生效。
+    """
+    global CATS, EXT2CAT
+    rows = []
+    if isinstance(cfg, dict):
+        rows = cfg.get("rules") or []
+    if not rows:
+        rows = default_rules()
+    cats = []
+    mapping = {}
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) < 2:
+            continue
+        name = str(row[0]).strip()
+        if not name or name in cats:
+            continue
+        cats.append(name)
+        for e in str(row[1]).replace(",", " ").replace("，", " ").split():
+            key = e.lower().lstrip(".")
+            if key.isalnum() or "-" in key:
+                mapping.setdefault(key, name)
+    if OTHER not in cats:
+        cats.append(OTHER)
+    if not mapping:
+        return CATS
+    CATS = cats
+    EXT2CAT = mapping
+    return CATS
 
 
 def is_system_path(path):
@@ -282,10 +326,12 @@ def load_config():
                 cfg[k] = v
     except (OSError, ValueError):
         pass
+    apply_rules(cfg)
     return cfg
 
 
 def save_config(cfg):
+    apply_rules(cfg)
     try:
         with open(config_path(), "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
