@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    if: ${{ !contains(github.event.head_commit.message, '[no-release]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 已经发过 v1.0.0 就跳过
+        id: chk
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v1.0.0 --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { "done=true" >> $env:GITHUB_OUTPUT } else { "done=false" >> $env:GITHUB_OUTPUT }
+
+      - name: 取回源码包并展开
+        if: steps.chk.outputs.done == 'false'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/VUK9xHm26K' -OutFile src.zip
+          Expand-Archive -Path src.zip -DestinationPath . -Force
+          Remove-Item src.zip
+
+      - uses: actions/setup-python@v5
+        if: steps.chk.outputs.done == 'false'
+        with:
+          python-version: '3.12'
+
+      - name: 装依赖
+        if: steps.chk.outputs.done == 'false'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6 pyinstaller
+
+      - name: 自测（工具箱 20 项）
+        if: steps.chk.outputs.done == 'false'
+        run: python smoke.py
+
+      - name: 打包三个 exe
+        if: steps.chk.outputs.done == 'false'
+        run: python build.py
+
+      - name: 源码提交进仓库
+        if: steps.chk.outputs.done == 'false'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: 导入 1.0.0 源码 [no-release]"
+          git push
+
+      - name: 发布 Release
+        if: steps.chk.outputs.done == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1.0.0 `
+            dist/FileOrganization.exe `
+            dist/FileOrganization-cli.exe `
+            dist/FileOrganization-Setup.exe `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --title "File organization 1.0.0" `
+            --notes-file RELEASE_NOTES.md `
+            --target "$env:GITHUB_SHA"

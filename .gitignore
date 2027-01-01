@@ -1,0 +1,11 @@
+.venv/
+build/
+dist/
+__pycache__/
+*.pyc
+测试目录/
+.fo/
+_FO_Trash/
+gui_shot.png
+cli_out.txt
+gui_err.txt
