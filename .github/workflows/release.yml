@@ -16,14 +16,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 已经发过 v1.0.0 就跳过
+      - name: 已经发过 v1.1.0 就跳过
         id: chk
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $done = 'false'
-          gh release view v1.0.0 --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
+          gh release view v1.1.0 --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { $done = 'true' }
           "done=$done" >> $env:GITHUB_OUTPUT
           exit 0
@@ -32,7 +32,7 @@ jobs:
         if: steps.chk.outputs.done == 'false'
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/D3WmzqJyq4' -OutFile src.zip
+          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/qOECV4Uigu' -OutFile src.zip
           Expand-Archive -Path src.zip -DestinationPath . -Force
           Remove-Item src.zip
 
@@ -58,11 +58,9 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $log = Join-Path $env:RUNNER_TEMP 'build_out.log'
-          python build.py *> $log
+          python build.py *> build_out.log
           $code = $LASTEXITCODE
-          "LOG=$log" >> $env:GITHUB_OUTPUT
-          Get-Content $log -Tail 40
+          Get-Content build_out.log -Tail 60
           exit $code
 
       - name: 打包失败就把日志推回仓库
@@ -71,34 +69,33 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'build_out.log') build_fail.log -Force
+          Copy-Item build_out.log build_fail.log -Force
           git add -f build_fail.log
           git commit -m "ci: 打包失败日志 [no-release]"
           git push
           exit 1
 
       - name: 源码提交进仓库
-        if: steps.chk.outputs.done == 'false' && steps.build.outcome == 'success'
+        if: steps.chk.outputs.done == 'false'
         shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm -q --ignore-unmatch build_fail.log
           git add -A
-          git commit -m "chore: 导入 1.0.0 源码 [no-release]"
+          git commit -m "chore: 导入 1.1.0 源码 [no-release]"
           git push
 
       - name: 发布 Release
-        if: steps.chk.outputs.done == 'false' && steps.build.outcome == 'success'
+        if: steps.chk.outputs.done == 'false'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v1.0.0 `
+          gh release create v1.1.0 `
             dist/FileOrganization.exe `
             dist/FileOrganization-cli.exe `
             dist/FileOrganization-Setup.exe `
             --repo "$env:GITHUB_REPOSITORY" `
-            --title "File organization 1.0.0" `
+            --title "File organization 1.1.0" `
             --notes-file RELEASE_NOTES.md `
             --target "$env:GITHUB_SHA"
