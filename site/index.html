@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File organization · 把电脑里的文件理顺</title>
+<meta name="description" content="File organization 是 Windows 上的文件整理工具：本地算法为核、AI 为可选，搬迁文件时自动识别工程引用并改写路径，还带一键清理与工具箱。">
+<style>
+:root {
+  --bg: #0b0f16; --panel: #121a25; --line: #1e2a3a; --ink: #e6edf6;
+  --dim: #93a4b8; --blue: #3b82f6; --green: #10b981; --purple: #8b5cf6;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+a { color: #7db0ff; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
+header { padding: 26px 0; border-bottom: 1px solid var(--line); }
+header .wrap { display: flex; align-items: center; gap: 12px; }
+.logo {
+  width: 34px; height: 34px; border-radius: 9px; flex: none;
+  background: linear-gradient(140deg, #3b82f6, #8b5cf6);
+  display: grid; place-items: center; font-weight: 700; font-size: 15px;
+}
+nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
+nav a { color: var(--dim); }
+.hero { padding: 74px 0 46px; }
+.hero h1 { font-size: 42px; line-height: 1.25; margin: 0 0 14px; }
+.hero h1 span { background: linear-gradient(90deg, #60a5fa, #a78bfa);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p.lead { color: var(--dim); font-size: 17px; max-width: 640px; margin: 0 0 26px; }
+.btns { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn {
+  display: inline-block; padding: 12px 22px; border-radius: 9px; font-size: 15px;
+  border: 1px solid var(--line); color: var(--ink); background: var(--panel);
+}
+.btn:hover { text-decoration: none; border-color: #34506f; }
+.btn.main { background: var(--blue); border-color: var(--blue); color: #fff;
+  font-weight: 600; }
+.btn.main:hover { background: #2f6fe0; }
+.btn .tag { font-size: 12px; color: var(--dim); margin-left: 8px; }
+.btn.main .tag { color: #dbeafe; }
+.meta { color: var(--dim); font-size: 13px; margin-top: 14px; }
+section { padding: 46px 0; border-top: 1px solid var(--line); }
+h2 { font-size: 24px; margin: 0 0 8px; }
+.sub { color: var(--dim); margin: 0 0 26px; font-size: 15px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 20px 20px 18px;
+}
+.card h3 { margin: 0 0 8px; font-size: 17px; }
+.card p { margin: 0; color: var(--dim); font-size: 14px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+  margin-right: 8px; vertical-align: 1px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-weight: 600; font-size: 13px; }
+td code { background: #0a1220; border: 1px solid var(--line); border-radius: 5px;
+  padding: 1px 6px; font-size: 13px; }
+.dl { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.dl .card { display: flex; flex-direction: column; gap: 12px; }
+.dl .card .name { font-weight: 700; font-size: 16px; }
+.dl .card .why { color: var(--dim); font-size: 13.5px; flex: 1; }
+.warn { border: 1px solid #7f1d1d; background: #1a1013; border-radius: 12px;
+  padding: 20px 22px; }
+.warn h2 { color: #fca5a5; }
+.warn p, .warn li { color: #d5c5c7; font-size: 14px; }
+.warn li { margin-bottom: 6px; }
+footer { padding: 30px 0 46px; color: var(--dim); font-size: 13px;
+  border-top: 1px solid var(--line); }
+@media (max-width: 620px) {
+  .hero h1 { font-size: 30px; }
+  nav { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <div class="logo">FO</div>
+  <strong>File organization</strong>
+  <nav>
+    <a href="#how">它怎么整理</a>
+    <a href="#tools">工具箱</a>
+    <a href="#download">下载</a>
+    <a href="https://github.com/LinYS-EternalMoment/FileOrganization">源码</a>
+  </nav>
+</div></header>
+
+<div class="wrap hero">
+  <h1>把电脑里那堆文件<br><span>真正理顺一次</span></h1>
+  <p class="lead">Windows 文件整理工具。本地算法是核心，AI 只是可选加成：扫描之后先粗整理、再细节微调，
+  搬文件时自动认出工程引用并改写路径，最后给你一份整理前后的整洁度对比。整理的同时顺手清垃圾，改错了能撤回。</p>
+  <div class="btns">
+    <a class="btn main" href="https://github.com/LinYS-EternalMoment/FileOrganization/releases/latest/download/FileOrganization-Setup.exe">
+      下载安装包<span class="tag">Setup.exe · 推荐</span></a>
+    <a class="btn" href="https://github.com/LinYS-EternalMoment/FileOrganization/releases/latest/download/FileOrganization.exe">
+      只下程序本体<span class="tag">免安装 · 45 MB</span></a>
+  </div>
+  <p class="meta">当前版本 1.0.0 · Windows 10 / 11 · 免费 · 装完可选择是否填 AI 密钥，不填也能全功能使用本地算法</p>
+</div>
+
+<section id="how"><div class="wrap">
+  <h2>它怎么整理一个文件夹</h2>
+  <p class="sub">不是把所有东西往几个大类里一塞就完事，而是分三步走，走完还要打分。</p>
+  <div class="grid">
+    <div class="card">
+      <h3><span class="dot" style="background:#3b82f6"></span>先扫描，看清全局</h3>
+      <p>统计每个文件的大小、扩展名、所在层级、最近修改时间；找出软件工程目录、被引用的资源组、疑似垃圾和重复文件。工程目录整体保护，不会被拆散。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:#8b5cf6"></span>再粗整理，搭好骨架</h3>
+      <p>按分类与用途建目录，根目录堆着的一堆散文件先各归其位；命名混乱的 <code>新建文件夹</code>、<code>temp</code>、<code>123</code> 会按里面装的东西重新起名。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:#10b981"></span>最后细节微调</h3>
+      <p>细看引用关系、分组大小、命名规范，把小文件并组、把同类靠拢、修正被写错的扩展名。文件不乱时这一步会短很多。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:#f59e0b"></span>工程链不会被搞散</h3>
+      <p>识别 <code>import</code>、<code>require</code>、相对路径、资源引用，搬迁后同步改写这些路径，改完还会自检一遍引用是否真的指得到。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:#ef4444"></span>危险操作先问你</h3>
+      <p>改写文件内容、删除空目录、清走垃圾都会单独标红；确认级别可调，执行前必须先看过计划。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:#14b8a6"></span>整理前后各打一次分</h3>
+      <p>按纯净度、命名、分散度、垃圾、层级、重复六项加权算 0–100 分，前后对比一眼看出这次整理到底有没有用。</p>
+    </div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>三种中枢，自己挑</h2>
+  <p class="sub">同一个界面里，整理由谁来指挥可以换。</p>
+  <table>
+    <tr><th>中枢</th><th>谁在做事</th><th>适合谁</th></tr>
+    <tr><td>本地算法</td><td>程序自带的规则引擎，不联网，秒级出计划</td><td>绝大多数情况，默认就选它</td></tr>
+    <tr><td>AI 智能</td><td>你填的 API 地址、密钥与模型，返回整理建议</td><td>想让 AI 参与判断；不填密钥会自动退回本地算法</td></tr>
+    <tr><td>自己动手</td><td>Shell 模式敲命令，或 GUI 模式点按钮</td><td>想精确控制某一步的时候</td></tr>
+  </table>
+</div></section>
+
+<section id="tools"><div class="wrap">
+  <h2>工具箱：七个顺手的小工具</h2>
+  <p class="sub">整理之外的杂活，省得再去装一堆来路不明的软件。</p>
+  <table>
+    <tr><th>工具</th><th>做什么</th></tr>
+    <tr><td>资源劫持侦测移除</td><td>查快捷方式、注册表、启动项里被改写的指向，列出可疑项再逐条清理</td></tr>
+    <tr><td>文件粉碎</td><td>多轮覆写后删除，粉碎过的数据无法恢复</td></tr>
+    <tr><td>解除工程链引用与绑定</td><td>把某个工程里的相对引用、junction、快捷方式解开，方便整体搬走或存档</td></tr>
+    <tr><td>强制卸载与注册表残余</td><td>卸载残留的软件目录、注册表项、服务项，先列清单再动手，默认先备份</td></tr>
+    <tr><td>整台电脑深度清理</td><td>临时文件、回收站、缩略图缓存、错误报告、DNS 缓存、内存工作集等 13 项，可按需勾选</td></tr>
+    <tr><td>撤回文件操作</td><td>不只是撤回删除与移动，替换、改名、改写路径都能按步骤撤回，也支持跳过某一步</td></tr>
+    <tr><td>解压缩</td><td>常见压缩包直接解到目标目录，带 7z 时优先用 7z</td></tr>
+  </table>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <h2>下载</h2>
+  <p class="sub">两种方式，随便挑一个。安装包会问你装到哪、要不要填 AI 密钥、要不要建快捷方式与定时清理。</p>
+  <div class="dl">
+    <div class="card">
+      <div class="name">安装包（推荐）</div>
+      <div class="why">带引导安装向导：选目录 → 读协议并同意 → 可跳过 API 密钥 → 自定义桌面快捷方式、开始菜单、注册表项、右键菜单、以管理员身份运行、定时清理与自动整理。装完直接从开始菜单打开。</div>
+      <a class="btn main" href="https://github.com/LinYS-EternalMoment/FileOrganization/releases/latest/download/FileOrganization-Setup.exe">下载 FileOrganization-Setup.exe</a>
+    </div>
+    <div class="card">
+      <div class="name">程序本体（免安装）</div>
+      <div class="why">单个 exe，双击就能用，不写注册表、不建快捷方式。想放到 U 盘里带走也行，只是没有安装向导那些选项。命令行版同页可下。</div>
+      <a class="btn" href="https://github.com/LinYS-EternalMoment/FileOrganization/releases/latest/download/FileOrganization.exe">下载 FileOrganization.exe</a>
+    </div>
+  </div>
+  <p class="meta">全部版本与更新说明在
+    <a href="https://github.com/LinYS-EternalMoment/FileOrganization/releases">Releases</a>；源码与文档在
+    <a href="https://github.com/LinYS-EternalMoment/FileOrganization">GitHub 仓库</a>。</p>
+</div></section>
+
+<section><div class="wrap">
+  <div class="warn">
+    <h2>免责声明（请务必读完）</h2>
+    <p>本软件按“现状”提供，不附带任何明示或暗示的担保。文件整理、路径改写、垃圾清理、文件粉碎、注册表清理、软件强制卸载等操作都会真实改动你的磁盘与系统。你理解并同意：</p>
+    <ul>
+      <li>因使用本软件造成的<b>文件误删、文件被移动或改名后找不到、扩展名被修正、重复文件被清理、内容被改写、回收站与垃圾站被清空</b>等损失，由你自行承担。</li>
+      <li>AI 智能整理依赖第三方大模型接口，其返回的<b>计划可能存在误判、归类不当、遗漏或越界建议</b>；本软件虽做了安全检查与工程保护，但不对 AI 判断的正确性作任何保证，由此产生的任何后果由使用者承担。</li>
+      <li>解除工程链引用、改写相对/绝对路径、删除 junction 与快捷方式等操作，<b>可能破坏第三方工程的编译、运行或工具链引用关系</b>。本软件会尽量识别并保护工程目录、备份被改写文件、提供撤销，但无法保证对所有语言、框架、构建系统与私有格式都正确识别。由此造成的编译失败、资源丢失、版本库冲突等损失，由你自行承担。</li>
+      <li>深度清理、注册表残余删除、强制卸载等功能可能影响已安装软件、系统组件或驱动；文件粉碎后的数据不可恢复。</li>
+      <li>因本软件缺陷、误操作、断电、磁盘故障、杀毒软件拦截、权限不足或第三方接口异常导致的任何直接或间接损失（含数据丢失、业务中断、利润损失、法律责任），作者与贡献者不承担任何责任。</li>
+    </ul>
+    <p>建议：第一次用先拿一个不重要的文件夹试；重要数据先备份；危险操作勾选前看清楚它要改哪些文件。</p>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  File organization 1.0.0 · <a href="https://github.com/LinYS-EternalMoment/FileOrganization">GitHub</a>
+  · <a href="https://github.com/LinYS-EternalMoment/FileOrganization/blob/main/AGREEMENT.md">完整协议</a>
+  · <a href="https://github.com/LinYS-EternalMoment/FileOrganization/blob/main/LICENSE">MIT License</a>
+  <br>本项目与任何操作系统厂商、AI 服务提供方均无隶属关系。
+</div></footer>
+
+</body>
+</html>
