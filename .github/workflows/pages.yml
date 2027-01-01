@@ -1,5 +1,6 @@
 name: pages
 
+# 部署仓库内 site/ 目录到 GitHub Pages
 on:
   push:
     branches: [main]
@@ -26,10 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 启用并配置 Pages
+      - name: 配置 Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
