@@ -53,11 +53,30 @@ jobs:
         run: python smoke.py
 
       - name: 打包三个 exe
+        id: build
         if: steps.chk.outputs.done == 'false'
-        run: python build.py
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python build.py *> build_out.log
+          $code = $LASTEXITCODE
+          Get-Content build_out.log -Tail 60
+          exit $code
+
+      - name: 打包失败就把日志推回仓库
+        if: steps.chk.outputs.done == 'false' && steps.build.outcome == 'failure'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          Copy-Item build_out.log build_fail.log -Force
+          git add -f build_fail.log
+          git commit -m "ci: 打包失败日志 [no-release]"
+          git push
+          exit 1
 
       - name: 源码提交进仓库
-        if: steps.chk.outputs.done == 'false'
+        if: steps.chk.outputs.done == 'false' && steps.build.outcome == 'success'
         shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
@@ -67,7 +86,7 @@ jobs:
           git push
 
       - name: 发布 Release
-        if: steps.chk.outputs.done == 'false'
+        if: steps.chk.outputs.done == 'false' && steps.build.outcome == 'success'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
