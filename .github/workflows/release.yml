@@ -32,7 +32,7 @@ jobs:
         if: steps.chk.outputs.done == 'false'
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/VUK9xHm26K' -OutFile src.zip
+          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/D3WmzqJyq4' -OutFile src.zip
           Expand-Archive -Path src.zip -DestinationPath . -Force
           Remove-Item src.zip
 
@@ -58,9 +58,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          python build.py *> build_out.log
+          $log = Join-Path $env:RUNNER_TEMP 'build_out.log'
+          python build.py *> $log
           $code = $LASTEXITCODE
-          Get-Content build_out.log -Tail 60
+          "LOG=$log" >> $env:GITHUB_OUTPUT
+          Get-Content $log -Tail 40
           exit $code
 
       - name: 打包失败就把日志推回仓库
@@ -69,7 +71,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          Copy-Item build_out.log build_fail.log -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'build_out.log') build_fail.log -Force
           git add -f build_fail.log
           git commit -m "ci: 打包失败日志 [no-release]"
           git push
@@ -81,6 +83,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q --ignore-unmatch build_fail.log
           git add -A
           git commit -m "chore: 导入 1.0.0 源码 [no-release]"
           git push
