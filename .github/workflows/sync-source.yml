@@ -26,7 +26,7 @@ jobs:
           if (-not (Test-Path src.zip)) { "下载失败"; exit 1 }
           "字节数: " + (Get-Item src.zip).Length
           Expand-Archive src.zip -DestinationPath . -Force
-          Get-ChildItem -Name | Out-String | Write-Output
+          Remove-Item src.zip -Force
 
       - name: 提交并推送
         shell: pwsh
@@ -36,27 +36,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          $log = @()
+          git reset -q -- .github/workflows
           $st = (git status --short 2>&1 | Out-String)
           Write-Output $st
-          $log += $st
-          $c = (git commit -m "chore: 同步 1.1.0 源码 [no-release]" 2>&1 | Out-String)
-          Write-Output $c
-          $log += $c
-          $code = $LASTEXITCODE
-          Write-Output "commit exit=$code"
-          if ($code -ne 0) { "没有可提交内容"; exit 0 }
-          $rb = (git pull --rebase --autostash origin main 2>&1 | Out-String)
-          Write-Output $rb
-          $log += $rb
-          $p = (git push 2>&1 | Out-String)
-          Write-Output $p
-          $log += $p
-          if ($LASTEXITCODE -ne 0) {
-            $txt = ($log -join "`n")
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($txt))
-            gh api -X PUT "repos/$env:GITHUB_REPOSITORY/contents/git_sync_error.txt" -f message="ci: 记录同步失败原因 [no-release]" -f content=$b64 -f branch=main
-            "已把失败原因写进 git_sync_error.txt"
-            exit 1
-          }
+          git commit -m "chore: 同步 1.1.0 源码 [no-release]" 2>&1 | Out-String | Write-Output
+          if ($LASTEXITCODE -ne 0) { "没有可提交内容"; exit 0 }
+          git push 2>&1 | Out-String | Write-Output
+          if ($LASTEXITCODE -ne 0) { "推送失败"; exit 1 }
           "推送成功"
