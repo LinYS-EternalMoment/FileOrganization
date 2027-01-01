@@ -22,8 +22,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v1.0.0 --repo "$env:GITHUB_REPOSITORY" *> $null
-          if ($LASTEXITCODE -eq 0) { "done=true" >> $env:GITHUB_OUTPUT } else { "done=false" >> $env:GITHUB_OUTPUT }
+          $done = 'false'
+          gh release view v1.0.0 --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { $done = 'true' }
+          "done=$done" >> $env:GITHUB_OUTPUT
+          exit 0
 
       - name: 取回源码包并展开
         if: steps.chk.outputs.done == 'false'
